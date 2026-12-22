@@ -1,0 +1,260 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BookOpen, Clapperboard, PlusCircle } from 'lucide-react';
+import { alignSubtitles } from './domain/aligner';
+import { dialectLabel, formatFps } from './domain/dialectDetector';
+import {
+  addWordChunk,
+  deleteWordChunk,
+  exportProjectJson,
+  importProjectJson,
+  loadProjectsFromStorage,
+  saveProjectsToStorage,
+  updateSceneMastery,
+} from './domain/projectStore';
+import { mergeScenes, renameScene, segmentIntoScenes, splitScene } from './domain/sceneSegmenter';
+import { parseSrt } from './domain/srtParser';
+import type { MasteryStage, MovieProject, SpanishDialect } from './domain/types';
+import { LocalVideoPlayer } from './components/LocalVideoPlayer';
+import { PhrasebookView } from './components/PhrasebookView';
+import { SceneSidebar } from './components/SceneSidebar';
+import { SceneStudyView } from './components/SceneStudyView';
+import { SubtitleLoader } from './components/SubtitleLoader';
+
+type ViewMode = 'loader' | 'study' | 'phrasebook';
+
+export function App() {
+  const [projects, setProjects] = useState<MovieProject[]>(() => loadProjectsFromStorage());
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(
+    () => loadProjectsFromStorage()[0]?.id ?? null
+  );
+  const [activeSceneId, setActiveSceneId] = useState<string>('');
+  const [view, setView] = useState<ViewMode>(() =>
+    loadProjectsFromStorage().length > 0 ? 'study' : 'loader'
+  );
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    saveProjectsToStorage(projects);
+  }, [projects]);
+
+  useEffect(() => {
+    return () => {
+      if (videoUrl) URL.revokeObjectURL(videoUrl);
+    };
+  }, [videoUrl]);
+
+  const activeProject = useMemo(
+    () => projects.find((p) => p.id === activeProjectId) ?? null,
+    [projects, activeProjectId]
+  );
+
+  const activeScene = useMemo(() => {
+    if (!activeProject) return null;
+    return (
+      activeProject.scenes.find((s) => s.id === activeSceneId) ??
+      activeProject.scenes[0] ??
+      null
+    );
+  }, [activeProject, activeSceneId]);
+
+  const allLines = useMemo(
+    () => activeProject?.scenes.flatMap((s) => s.lines) ?? [],
+    [activeProject]
+  );
+
+  const updateActiveProject = (updater: (project: MovieProject) => MovieProject) => {
+    setProjects((prev) =>
+      prev.map((p) => (p.id === activeProjectId ? updater(p) : p))
+    );
+  };
+
+  const handleLoadProject = (params: {
+    imdbId: string;
+    title: string;
+    enSrt: string;
+    esSrt: string;
+    fpsMilli?: number;
+    dialect: SpanishDialect;
+  }) => {
+    const enCues = parseSrt(params.enSrt);
+    const esCues = parseSrt(params.esSrt);
+    const aligned = alignSubtitles(enCues, esCues);
+    const scenes = segmentIntoScenes(aligned, 10_000);
+
+    const project: MovieProject = {
+      id: `proj-${Date.now()}`,
+      imdbId: params.imdbId,
+      title: params.title,
+      fpsMilli: params.fpsMilli,
+      dialect: params.dialect,
+      gapThresholdMs: 10_000,
+      scenes,
+      phrasebook: [],
+      updatedAt: new Date().toISOString(),
+    };
+
+    setProjects((prev) => [project, ...prev]);
+    setActiveProjectId(project.id);
+    setActiveSceneId(scenes[0]?.id ?? '');
+    setView('study');
+  };
+
+  const handleSeekVideo = (ms: number) => {
+    if (!videoRef.current) return;
+    videoRef.current.currentTime = ms / 1000;
+    videoRef.current.play().catch(() => {});
+  };
+
+  const handleExportJson = () => {
+    if (!activeProject) return;
+    const blob = new Blob([exportProjectJson(activeProject)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${activeProject.imdbId}-spanish-study.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportJson = (raw: string) => {
+    try {
+      const imported = importProjectJson(raw);
+      setProjects((prev) => [imported, ...prev]);
+      setActiveProjectId(imported.id);
+      setActiveSceneId(imported.scenes[0]?.id ?? '');
+      setView('study');
+    } catch {
+      // Invalid JSON ignored safely
+    }
+  };
+
+  const activeSceneIdx = activeProject && activeScene
+    ? activeProject.scenes.findIndex((s) => s.id === activeScene.id)
+    : -1;
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="brand">
+          <Clapperboard size={20} color="var(--accent)" />
+          <span>Learn <span className="accent">Spanish</span> via Movies</span>
+          {activeProject && view !== 'loader' && (
+            <span className="badge" style={{ marginLeft: 8 }}>
+              {activeProject.title} · {formatFps(activeProject.fpsMilli)} · {dialectLabel(activeProject.dialect)}
+            </span>
+          )}
+        </div>
+
+        <nav className="nav-tabs">
+          <button
+            className={`tab-btn ${view === 'loader' ? 'active' : ''}`}
+            onClick={() => setView('loader')}
+          >
+            <PlusCircle size={15} /> Load Movie
+          </button>
+          {activeProject && (
+            <>
+              <button
+                className={`tab-btn ${view === 'study' ? 'active' : ''}`}
+                onClick={() => setView('study')}
+              >
+                <Clapperboard size={15} /> Study Scenes
+              </button>
+              <button
+                className={`tab-btn ${view === 'phrasebook' ? 'active' : ''}`}
+                onClick={() => setView('phrasebook')}
+              >
+                <BookOpen size={15} /> Phrasebook ({activeProject.phrasebook.length})
+              </button>
+            </>
+          )}
+        </nav>
+      </header>
+
+      {view === 'loader' && <SubtitleLoader onLoadProject={handleLoadProject} />}
+
+      {view === 'phrasebook' && activeProject && (
+        <PhrasebookView
+          chunks={activeProject.phrasebook}
+          onDeleteChunk={(chunkId) =>
+            updateActiveProject((p) => deleteWordChunk(p, chunkId))
+          }
+          onExportJson={handleExportJson}
+          onImportJson={handleImportJson}
+        />
+      )}
+
+      {view === 'study' && activeProject && activeScene && (
+        <div className="workspace">
+          <SceneSidebar
+            scenes={activeProject.scenes}
+            activeSceneId={activeScene.id}
+            gapThresholdMs={activeProject.gapThresholdMs}
+            onSelectScene={setActiveSceneId}
+            onChangeGap={(gapMs) =>
+              updateActiveProject((p) => {
+                const lines = p.scenes.flatMap((s) => s.lines);
+                const scenes = segmentIntoScenes(lines, gapMs);
+                return { ...p, gapThresholdMs: gapMs, scenes };
+              })
+            }
+          />
+
+          <main className="main-pane">
+            <LocalVideoPlayer
+              videoRef={videoRef}
+              videoUrl={videoUrl}
+              allLines={allLines}
+              onLoadVideoFile={(file) => {
+                if (videoUrl) URL.revokeObjectURL(videoUrl);
+                setVideoUrl(URL.createObjectURL(file));
+              }}
+            />
+
+            <SceneStudyView
+              scene={activeScene}
+              hasNextScene={activeSceneIdx >= 0 && activeSceneIdx < activeProject.scenes.length - 1}
+              hasVideoLoaded={Boolean(videoUrl)}
+              onUpdateMastery={(stage: MasteryStage) =>
+                updateActiveProject((p) => updateSceneMastery(p, activeScene.id, stage))
+              }
+              onRenameScene={(newTitle) =>
+                updateActiveProject((p) => ({
+                  ...p,
+                  scenes: renameScene(p.scenes, activeScene.id, newTitle),
+                }))
+              }
+              onSplitAtLine={(lineIndex) =>
+                updateActiveProject((p) => ({
+                  ...p,
+                  scenes: splitScene(p.scenes, activeScene.id, lineIndex),
+                }))
+              }
+              onMergeWithNext={() => {
+                const next = activeProject.scenes[activeSceneIdx + 1];
+                if (!next) return;
+                updateActiveProject((p) => ({
+                  ...p,
+                  scenes: mergeScenes(p.scenes, activeScene.id, next.id),
+                }));
+              }}
+              onSaveChunk={(spanish, english, timestampMs) =>
+                updateActiveProject((p) =>
+                  addWordChunk(p, {
+                    spanish,
+                    english,
+                    sceneId: activeScene.id,
+                    sceneTitle: activeScene.title,
+                    timestampMs,
+                  })
+                )
+              }
+              onSeekVideo={handleSeekVideo}
+            />
+          </main>
+        </div>
+      )}
+    </div>
+  );
+}
