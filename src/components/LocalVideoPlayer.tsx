@@ -65,6 +65,7 @@ export const LocalVideoPlayer: React.FC<LocalVideoPlayerProps> = ({
           ref={videoRef}
           src={videoUrl}
           controls
+          playsInline
           style={{ width: '100%', maxHeight: 360, display: 'block' }}
         />
         {overlayMode !== 'off' && activeLine && (

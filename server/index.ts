@@ -1,36 +1,21 @@
-import express from 'express';
-import { downloadSubtitle, searchSubtitles } from './subtitleProxy.ts';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createApp, getLanUrls } from './app.ts';
 
-const app = express();
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const staticDir = path.resolve(__dirname, '../dist');
 const PORT = Number(process.env.PORT) || 3001;
+const HOST = process.env.HOST || '0.0.0.0';
 
-app.get('/api/health', (_req, res) => {
-  res.json({ ok: true });
-});
+const app = createApp({ staticDir });
 
-app.get('/api/subtitles/search', async (req, res) => {
-  const imdbId = String(req.query.imdbId ?? '');
-  const provider = req.query.provider === 'wyzie' ? 'wyzie' : 'stremio';
-  const apiKey = req.query.apiKey ? String(req.query.apiKey) : undefined;
-
-  try {
-    const result = await searchSubtitles({ imdbId, provider, apiKey });
-    res.json(result);
-  } catch (err) {
-    res.status(400).json({ error: err instanceof Error ? err.message : 'Search failed' });
+app.listen(PORT, HOST, () => {
+  console.log(`Server listening on http://localhost:${PORT}`);
+  const lanUrls = getLanUrls(PORT);
+  if (lanUrls.length > 0) {
+    console.log('Open on your iPhone (same Wi-Fi):');
+    for (const url of lanUrls) {
+      console.log(`  ${url}`);
+    }
   }
-});
-
-app.get('/api/subtitles/download', async (req, res) => {
-  const url = String(req.query.url ?? '');
-  try {
-    const text = await downloadSubtitle(url);
-    res.type('text/plain; charset=utf-8').send(text);
-  } catch (err) {
-    res.status(400).json({ error: err instanceof Error ? err.message : 'Download failed' });
-  }
-});
-
-app.listen(PORT, () => {
-  console.log(`Subtitle proxy listening on http://localhost:${PORT}`);
 });

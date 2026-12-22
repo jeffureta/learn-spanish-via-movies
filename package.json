@@ -8,6 +8,8 @@
     "dev:web": "vite",
     "dev:api": "tsx server/index.ts",
     "build": "tsc --noEmit && vite build",
+    "start": "tsx server/index.ts",
+    "serve:mobile": "npm run build && npm start",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest"

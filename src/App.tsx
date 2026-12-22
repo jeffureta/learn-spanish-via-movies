@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Clapperboard, PlusCircle } from 'lucide-react';
+import { BookOpen, Clapperboard, ListVideo, PlusCircle } from 'lucide-react';
 import { alignSubtitles } from './domain/aligner';
 import { dialectLabel, formatFps } from './domain/dialectDetector';
 import {
@@ -32,6 +32,7 @@ export function App() {
     loadProjectsFromStorage().length > 0 ? 'study' : 'loader'
   );
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [isSceneDrawerOpen, setIsSceneDrawerOpen] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
@@ -137,10 +138,20 @@ export function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="brand">
+          {view === 'study' && activeProject && (
+            <button
+              className="btn btn-sm mobile-scenes-btn"
+              onClick={() => setIsSceneDrawerOpen((prev) => !prev)}
+              aria-label="Scenes"
+            >
+              <ListVideo size={16} />
+              <span>Scenes</span>
+            </button>
+          )}
           <Clapperboard size={20} color="var(--accent)" />
           <span>Learn <span className="accent">Spanish</span> via Movies</span>
           {activeProject && view !== 'loader' && (
-            <span className="badge" style={{ marginLeft: 8 }}>
+            <span className="badge topbar-badge" style={{ marginLeft: 8 }}>
               {activeProject.title} · {formatFps(activeProject.fpsMilli)} · {dialectLabel(activeProject.dialect)}
             </span>
           )}
@@ -187,19 +198,34 @@ export function App() {
 
       {view === 'study' && activeProject && activeScene && (
         <div className="workspace">
-          <SceneSidebar
-            scenes={activeProject.scenes}
-            activeSceneId={activeScene.id}
-            gapThresholdMs={activeProject.gapThresholdMs}
-            onSelectScene={setActiveSceneId}
-            onChangeGap={(gapMs) =>
-              updateActiveProject((p) => {
-                const lines = p.scenes.flatMap((s) => s.lines);
-                const scenes = segmentIntoScenes(lines, gapMs);
-                return { ...p, gapThresholdMs: gapMs, scenes };
-              })
-            }
-          />
+          {isSceneDrawerOpen && (
+            <div
+              className="drawer-backdrop"
+              onClick={() => setIsSceneDrawerOpen(false)}
+              aria-hidden="true"
+            />
+          )}
+          <div
+            className={`scene-drawer ${isSceneDrawerOpen ? 'open' : ''}`}
+            data-testid="scene-drawer"
+          >
+            <SceneSidebar
+              scenes={activeProject.scenes}
+              activeSceneId={activeScene.id}
+              gapThresholdMs={activeProject.gapThresholdMs}
+              onSelectScene={(sceneId) => {
+                setActiveSceneId(sceneId);
+                setIsSceneDrawerOpen(false);
+              }}
+              onChangeGap={(gapMs) =>
+                updateActiveProject((p) => {
+                  const lines = p.scenes.flatMap((s) => s.lines);
+                  const scenes = segmentIntoScenes(lines, gapMs);
+                  return { ...p, gapThresholdMs: gapMs, scenes };
+                })
+              }
+            />
+          </div>
 
           <main className="main-pane">
             <LocalVideoPlayer
@@ -255,6 +281,34 @@ export function App() {
           </main>
         </div>
       )}
+
+      <nav className="mobile-bottom-nav" aria-label="Mobile Navigation">
+        <button
+          className={`mobile-nav-btn ${view === 'loader' ? 'active' : ''}`}
+          onClick={() => setView('loader')}
+        >
+          <PlusCircle size={20} />
+          <span>Load</span>
+        </button>
+        {activeProject && (
+          <>
+            <button
+              className={`mobile-nav-btn ${view === 'study' ? 'active' : ''}`}
+              onClick={() => setView('study')}
+            >
+              <Clapperboard size={20} />
+              <span>Study</span>
+            </button>
+            <button
+              className={`mobile-nav-btn ${view === 'phrasebook' ? 'active' : ''}`}
+              onClick={() => setView('phrasebook')}
+            >
+              <BookOpen size={20} />
+              <span>Phrasebook ({activeProject.phrasebook.length})</span>
+            </button>
+          </>
+        )}
+      </nav>
     </div>
   );
 }
