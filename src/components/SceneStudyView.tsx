@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BookmarkPlus, Check, Copy, Merge, Play, Scissors } from 'lucide-react';
+import { BookmarkPlus, Check, Copy, Flag, Merge, Play, RotateCcw, Scissors } from 'lucide-react';
 import { formatTimestamp } from '../domain/srtParser';
 import type { AlignedLine, MasteryStage, Scene } from '../domain/types';
 
@@ -7,6 +7,10 @@ interface SceneStudyViewProps {
   scene: Scene;
   hasNextScene: boolean;
   hasVideoLoaded: boolean;
+  isSavePointScene: boolean;
+  savedSceneTitle?: string;
+  onSetSavePoint: () => void;
+  onResumeSavePoint?: () => void;
   onUpdateMastery: (stage: MasteryStage) => void;
   onRenameScene: (newTitle: string) => void;
   onSplitAtLine: (lineIndex: number) => void;
@@ -26,6 +30,10 @@ export const SceneStudyView: React.FC<SceneStudyViewProps> = ({
   scene,
   hasNextScene,
   hasVideoLoaded,
+  isSavePointScene,
+  savedSceneTitle,
+  onSetSavePoint,
+  onResumeSavePoint,
   onUpdateMastery,
   onRenameScene,
   onSplitAtLine,
@@ -37,6 +45,13 @@ export const SceneStudyView: React.FC<SceneStudyViewProps> = ({
   const [titleDraft, setTitleDraft] = useState(scene.title);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
+  const [savePointFeedback, setSavePointFeedback] = useState(false);
+
+  const handleSetSavePoint = () => {
+    onSetSavePoint();
+    setSavePointFeedback(true);
+    setTimeout(() => setSavePointFeedback(false), 1200);
+  };
 
   const handleCopy = (id: string, ms: number) => {
     const text = formatTimestamp(ms);
@@ -94,6 +109,24 @@ export const SceneStudyView: React.FC<SceneStudyViewProps> = ({
 
           <div className="row">
             <button
+              className={`btn btn-sm ${isSavePointScene ? 'btn-primary' : ''}`}
+              onClick={handleSetSavePoint}
+              title="Pin this scene and position as your Save Point"
+            >
+              {savePointFeedback ? <Check size={14} /> : <Flag size={14} />}
+              {savePointFeedback ? 'Saved' : 'Save Point'}
+            </button>
+            {!isSavePointScene && onResumeSavePoint && savedSceneTitle && (
+              <button
+                className="btn btn-sm"
+                onClick={onResumeSavePoint}
+                title={`Jump back to ${savedSceneTitle}`}
+              >
+                <RotateCcw size={14} />
+                Resume: {savedSceneTitle}
+              </button>
+            )}
+            <button
               className="btn btn-sm"
               onClick={() => handleCopy('scene-start', scene.startMs)}
             >
@@ -134,7 +167,7 @@ export const SceneStudyView: React.FC<SceneStudyViewProps> = ({
 
       <div>
         {scene.lines.map((line, idx) => (
-          <div key={line.id} className="line-row">
+          <div key={line.id} className="line-row" data-line-id={line.id}>
             <button
               className="ts-btn"
               onClick={() => (hasVideoLoaded ? onSeekVideo(line.startMs) : handleCopy(line.id, line.startMs))}

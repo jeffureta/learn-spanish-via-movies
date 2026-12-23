@@ -1,10 +1,12 @@
 import React from 'react';
+import { Flag } from 'lucide-react';
 import { formatTimestamp } from '../domain/srtParser';
 import type { Scene } from '../domain/types';
 
 interface SceneSidebarProps {
   scenes: Scene[];
   activeSceneId: string;
+  savePointSceneId?: string;
   gapThresholdMs: number;
   onSelectScene: (id: string) => void;
   onChangeGap: (gapMs: number) => void;
@@ -13,6 +15,7 @@ interface SceneSidebarProps {
 export const SceneSidebar: React.FC<SceneSidebarProps> = ({
   scenes,
   activeSceneId,
+  savePointSceneId,
   gapThresholdMs,
   onSelectScene,
   onChangeGap,
@@ -47,7 +50,12 @@ export const SceneSidebar: React.FC<SceneSidebarProps> = ({
             className={`scene-item ${scene.id === activeSceneId ? 'active' : ''}`}
             onClick={() => onSelectScene(scene.id)}
           >
-            <div style={{ fontWeight: 500, fontSize: '0.88rem' }}>{scene.title}</div>
+            <div style={{ fontWeight: 500, fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span>{scene.title}</span>
+              {scene.id === savePointSceneId && (
+                <Flag size={12} color="var(--accent)" aria-label="Save point" />
+              )}
+            </div>
             <div className="scene-meta">
               <span>{formatTimestamp(scene.startMs)} – {formatTimestamp(scene.endMs)}</span>
               <span className="mastery-dots" title={`Mastery stage ${scene.masteryStage}/3`}>

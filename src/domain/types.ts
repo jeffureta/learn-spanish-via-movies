@@ -50,6 +50,15 @@ export interface MovieProject {
   updatedAt: string;
 }
 
+export interface SceneSavePoint {
+  projectId: string;
+  sceneId: string;
+  lineId?: string;
+  scrollY: number;
+  savedAt: string;
+  isManual: boolean;
+}
+
 export interface SubtitleTrack {
   id: string;
   lang: 'eng' | 'spa';
