@@ -1,0 +1,94 @@
+import type os from 'node:os';
+import { describe, expect, it } from 'vitest';
+import { formatStartupBanner, renderTerminalQr, selectPrimaryLanUrl } from './terminalQr';
+
+function ipv4(address: string, internal = false): os.NetworkInterfaceInfo {
+  return {
+    address,
+    netmask: '255.255.255.0',
+    family: 'IPv4',
+    mac: '00:00:00:00:00:00',
+    internal,
+    cidr: `${address}/24`,
+  };
+}
+
+describe('selectPrimaryLanUrl', () => {
+  it('prefers en0 IPv4 address over other interfaces', () => {
+    const interfaces: NodeJS.Dict<os.NetworkInterfaceInfo[]> = {
+      bridge100: [ipv4('10.0.0.5')],
+      en0: [ipv4('192.168.1.42')],
+    };
+
+    expect(selectPrimaryLanUrl(3001, interfaces)).toBe('http://192.168.1.42:3001');
+  });
+
+  it('falls back to a private RFC1918 IPv4 address when en0 is absent', () => {
+    const interfaces: NodeJS.Dict<os.NetworkInterfaceInfo[]> = {
+      utun0: [ipv4('198.18.0.1')],
+      wlan0: [ipv4('172.16.0.20')],
+      lo0: [ipv4('127.0.0.1', true)],
+    };
+
+    expect(selectPrimaryLanUrl(3001, interfaces)).toBe('http://172.16.0.20:3001');
+  });
+
+  it('returns null when no external IPv4 addresses exist', () => {
+    const interfaces: NodeJS.Dict<os.NetworkInterfaceInfo[]> = {
+      lo0: [ipv4('127.0.0.1', true)],
+    };
+
+    expect(selectPrimaryLanUrl(3001, interfaces)).toBeNull();
+  });
+});
+
+describe('renderTerminalQr', () => {
+  it('renders a non-empty multi-line Unicode QR code for a URL', async () => {
+    const qr = await renderTerminalQr('http://192.168.1.42:3001');
+    const lines = qr.trim().split('\n');
+    expect(lines.length).toBeGreaterThan(5);
+    expect(qr).toMatch(/[▀▄█ ]+/);
+  });
+});
+
+describe('formatStartupBanner', () => {
+  it('includes localhost, primary URL, QR code, and secondary LAN URLs', async () => {
+    const banner = await formatStartupBanner({
+      port: 3001,
+      lanUrls: ['http://192.168.1.42:3001', 'http://10.0.0.5:3001'],
+      primaryUrl: 'http://192.168.1.42:3001',
+      disableQr: false,
+    });
+
+    expect(banner).toContain('http://localhost:3001');
+    expect(banner).toContain('http://192.168.1.42:3001');
+    expect(banner).toContain('http://10.0.0.5:3001');
+    expect(banner).toContain('Scan to open on your phone');
+    expect(banner).toMatch(/[▀▄█]/);
+  });
+
+  it('omits the QR code when disableQr is true', async () => {
+    const banner = await formatStartupBanner({
+      port: 3001,
+      lanUrls: ['http://192.168.1.42:3001'],
+      primaryUrl: 'http://192.168.1.42:3001',
+      disableQr: true,
+    });
+
+    expect(banner).toContain('http://localhost:3001');
+    expect(banner).toContain('http://192.168.1.42:3001');
+    expect(banner).not.toContain('Scan to open on your phone');
+  });
+
+  it('degrades gracefully when no LAN URLs are available', async () => {
+    const banner = await formatStartupBanner({
+      port: 3001,
+      lanUrls: [],
+      primaryUrl: null,
+      disableQr: false,
+    });
+
+    expect(banner).toContain('http://localhost:3001');
+    expect(banner).not.toContain('Scan to open on your phone');
+  });
+});
