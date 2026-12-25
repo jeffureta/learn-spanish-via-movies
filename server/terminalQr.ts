@@ -45,8 +45,28 @@ export function selectPrimaryLanUrl(
   return fallback;
 }
 
+const ANSI_BLACK_CELL = '\x1b[40m  ';
+const ANSI_WHITE_CELL = '\x1b[47m  ';
+const ANSI_RESET = '\x1b[0m';
+const QUIET_ZONE_MODULES = 2;
+
 export async function renderTerminalQr(url: string): Promise<string> {
-  return QRCode.toString(url, { type: 'terminal', small: true });
+  const qr = QRCode.create(url, { errorCorrectionLevel: 'M' });
+  const size = qr.modules.size;
+  const data = qr.modules.data;
+  const rows: string[] = [];
+
+  for (let y = -QUIET_ZONE_MODULES; y < size + QUIET_ZONE_MODULES; y++) {
+    let row = '';
+    for (let x = -QUIET_ZONE_MODULES; x < size + QUIET_ZONE_MODULES; x++) {
+      const inBounds = x >= 0 && y >= 0 && x < size && y < size;
+      const isDark = inBounds && Boolean(data[y * size + x]);
+      row += isDark ? ANSI_BLACK_CELL : ANSI_WHITE_CELL;
+    }
+    rows.push(`${row}${ANSI_RESET}`);
+  }
+
+  return rows.join('\n');
 }
 
 export async function formatStartupBanner(options: StartupBannerOptions): Promise<string> {
@@ -70,12 +90,14 @@ export async function formatStartupBanner(options: StartupBannerOptions): Promis
   }
 
   lines.push(`Scan to open on your phone (same Wi-Fi): ${resolvedPrimary}`);
+  lines.push('');
   try {
     const qr = await renderTerminalQr(resolvedPrimary);
     lines.push(qr.trimEnd());
   } catch {
     lines.push('  (QR code unavailable; open the URL above manually)');
   }
+  lines.push('');
 
   if (secondaryUrls.length > 0) {
     lines.push('Other LAN addresses:');
