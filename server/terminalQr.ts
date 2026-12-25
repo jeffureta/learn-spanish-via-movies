@@ -5,6 +5,8 @@ export interface StartupBannerOptions {
   port: number;
   lanUrls: string[];
   primaryUrl: string | null;
+  publicUrl?: string | null;
+  tunnelNote?: string;
   disableQr?: boolean;
 }
 
@@ -70,38 +72,52 @@ export async function renderTerminalQr(url: string): Promise<string> {
 }
 
 export async function formatStartupBanner(options: StartupBannerOptions): Promise<string> {
-  const { port, lanUrls, primaryUrl, disableQr = false } = options;
+  const { port, lanUrls, primaryUrl, publicUrl = null, tunnelNote, disableQr = false } = options;
   const lines: string[] = [`Server listening on http://localhost:${port}`];
 
   const resolvedPrimary = primaryUrl ?? lanUrls[0] ?? null;
-  if (!resolvedPrimary) {
+  const qrTarget = publicUrl ?? resolvedPrimary;
+
+  if (!qrTarget) {
+    if (tunnelNote) lines.push(tunnelNote);
     return lines.join('\n');
   }
 
-  const secondaryUrls = lanUrls.filter((url) => url !== resolvedPrimary);
+  const label = publicUrl
+    ? `Scan to open on your phone (HTTPS): ${publicUrl}`
+    : `Scan to open on your phone (same Wi-Fi): ${qrTarget}`;
+
+  const extraUrls = publicUrl
+    ? lanUrls
+    : lanUrls.filter((url) => url !== qrTarget);
+  const extraLabel = publicUrl ? 'Local LAN addresses:' : 'Other LAN addresses:';
 
   if (disableQr) {
-    lines.push('Open on your phone (same Wi-Fi):');
-    lines.push(`  ${resolvedPrimary}`);
-    for (const url of secondaryUrls) {
+    if (tunnelNote) lines.push(tunnelNote);
+    lines.push(publicUrl ? 'Open on your phone (HTTPS):' : 'Open on your phone (same Wi-Fi):');
+    lines.push(`  ${qrTarget}`);
+    for (const url of extraUrls) {
       lines.push(`  ${url}`);
     }
     return lines.join('\n');
   }
 
-  lines.push(`Scan to open on your phone (same Wi-Fi): ${resolvedPrimary}`);
+  if (tunnelNote) {
+    lines.push(tunnelNote);
+  }
+  lines.push(label);
   lines.push('');
   try {
-    const qr = await renderTerminalQr(resolvedPrimary);
+    const qr = await renderTerminalQr(qrTarget);
     lines.push(qr.trimEnd());
   } catch {
     lines.push('  (QR code unavailable; open the URL above manually)');
   }
   lines.push('');
 
-  if (secondaryUrls.length > 0) {
-    lines.push('Other LAN addresses:');
-    for (const url of secondaryUrls) {
+  if (extraUrls.length > 0) {
+    lines.push(extraLabel);
+    for (const url of extraUrls) {
       lines.push(`  ${url}`);
     }
   }

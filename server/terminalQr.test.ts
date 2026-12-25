@@ -115,4 +115,19 @@ describe('formatStartupBanner', () => {
     expect(banner).toContain('http://localhost:3001');
     expect(banner).not.toContain('Scan to open on your phone');
   });
+
+  it('prefers publicUrl (HTTPS tunnel) for the QR code and lists LAN URLs separately', async () => {
+    const banner = await formatStartupBanner({
+      port: 3001,
+      lanUrls: ['http://192.168.0.109:3001'],
+      primaryUrl: 'http://192.168.0.109:3001',
+      publicUrl: 'https://swift-cloud-99.trycloudflare.com',
+      disableQr: false,
+    });
+
+    expect(banner).toContain('Scan to open on your phone (HTTPS): https://swift-cloud-99.trycloudflare.com');
+    expect(banner).toContain('Local LAN addresses:');
+    expect(banner).toContain('http://192.168.0.109:3001');
+    expect(banner).toContain('\x1b[40m  ');
+  });
 });
