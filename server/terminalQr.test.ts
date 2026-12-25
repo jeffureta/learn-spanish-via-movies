@@ -43,16 +43,38 @@ describe('selectPrimaryLanUrl', () => {
 });
 
 describe('renderTerminalQr', () => {
-  it('renders a non-empty multi-line Unicode QR code for a URL', async () => {
+  it('renders ANSI solid black/white blocks with a 2-module white quiet zone', async () => {
     const qr = await renderTerminalQr('http://192.168.1.42:3001');
-    const lines = qr.trim().split('\n');
-    expect(lines.length).toBeGreaterThan(5);
-    expect(qr).toMatch(/[▀▄█ ]+/);
+    const lines = qr.split('\n');
+
+    expect(lines.length).toBeGreaterThan(20);
+    expect(qr).not.toMatch(/[▀▄█]/);
+    expect(qr).toContain('\x1b[40m  ');
+    expect(qr).toContain('\x1b[47m  ');
+
+    // Every line must reset ANSI colors at the end
+    for (const line of lines) {
+      expect(line.endsWith('\x1b[0m')).toBe(true);
+    }
+
+    // Top 2 and bottom 2 rows are purely white quiet zone (no black module background)
+    for (const row of [...lines.slice(0, 2), ...lines.slice(-2)]) {
+      expect(row).not.toContain('\x1b[40m');
+      expect(row).toContain('\x1b[47m');
+    }
+
+    // Left and right edges have at least 2 white cells (4 spaces)
+    const twoWhiteCells = '\x1b[47m  \x1b[47m  ';
+    const twoWhiteCellsEnd = '\x1b[47m  \x1b[47m  \x1b[0m';
+    for (const line of lines) {
+      expect(line.startsWith(twoWhiteCells)).toBe(true);
+      expect(line.endsWith(twoWhiteCellsEnd)).toBe(true);
+    }
   });
 });
 
 describe('formatStartupBanner', () => {
-  it('includes localhost, primary URL, QR code, and secondary LAN URLs', async () => {
+  it('includes localhost, primary URL, ANSI QR code with blank-line spacing, and secondary LAN URLs', async () => {
     const banner = await formatStartupBanner({
       port: 3001,
       lanUrls: ['http://192.168.1.42:3001', 'http://10.0.0.5:3001'],
@@ -64,7 +86,9 @@ describe('formatStartupBanner', () => {
     expect(banner).toContain('http://192.168.1.42:3001');
     expect(banner).toContain('http://10.0.0.5:3001');
     expect(banner).toContain('Scan to open on your phone');
-    expect(banner).toMatch(/[▀▄█]/);
+    expect(banner).toContain('\x1b[40m  ');
+    expect(banner).toContain('\n\n\x1b[47m');
+    expect(banner).toContain('\x1b[0m\n\nOther LAN addresses:');
   });
 
   it('omits the QR code when disableQr is true', async () => {
